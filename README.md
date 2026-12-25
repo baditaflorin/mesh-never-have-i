@@ -59,6 +59,10 @@ npm run smoke   # build + sanity-check docs/
 
 ## Privacy
 
+**What "votes stay anonymous" means here.** A vote travels as a random number, the prompt and the answer. Nothing in the shared data says which phone it came from, and two votes of the same phone cannot be tied together. Your own phone remembers which votes are yours until you close the page.
+
+**What it cannot hide.** The numbers themselves: when everybody is guilty, everybody knows. In a room of two you can work out the other vote. And somebody who records the connections of their own phone while the votes come in could see which phone sent one.
+
 See `docs/privacy.md` for the threat model — what other peers in the mesh see, what the self-hosted infra sees, what stays local.
 
 ## License

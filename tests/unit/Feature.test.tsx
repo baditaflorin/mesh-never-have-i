@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { act, render, screen } from "@testing-library/react";
 import { createMockRoom } from "@baditaflorin/mesh-common/testing";
 import { Feature } from "../../src/Feature";
 import { config } from "../../src/config";
@@ -12,6 +12,16 @@ describe("Feature (component)", () => {
     // appName or any first-level heading to be present.
     const heading = screen.getAllByRole("heading", { level: 1 })[0];
     expect(heading).toBeInTheDocument();
+  });
+
+  it("shows the first prompts once when two phones have added them", () => {
+    const room = createMockRoom();
+    render(<Feature room={room} config={config} />);
+    const prompts = room.doc.getArray<{ id: string; text: string; ts: number }>("prompts");
+    const first = prompts.toArray();
+    act(() => prompts.push(first));
+    expect(prompts.length).toBe(first.length * 2);
+    expect(screen.getAllByText(first[0]!.text)).toHaveLength(1);
   });
 
   it("shows a connecting state when room is null", () => {
