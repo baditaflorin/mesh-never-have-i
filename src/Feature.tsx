@@ -48,7 +48,11 @@ export function Feature({ room, config }: Props) {
   const data = useMemo<{ prompts: Prompt[]; votes: Ballot[] }>(() => {
     if (!room) return { prompts: [], votes: [] };
     return {
-      prompts: room.doc.getArray<Prompt>("prompts").toArray(),
+      // Every phone that starts before it hears from the others adds the first prompts.
+      prompts: room.doc
+        .getArray<Prompt>("prompts")
+        .toArray()
+        .filter((p, i, all) => all.findIndex((q) => q.id === p.id) === i),
       votes: [...ballotsOf(room.doc).values()],
     };
   }, [room, tick]);
@@ -80,8 +84,8 @@ export function Feature({ room, config }: Props) {
 
   const removePrompt = (id: string) => {
     const prompts = room.doc.getArray<Prompt>("prompts");
-    const idx = prompts.toArray().findIndex((p) => p.id === id);
-    if (idx >= 0) prompts.delete(idx, 1);
+    for (let i = prompts.length - 1; i >= 0; i--)
+      if (prompts.get(i).id === id) prompts.delete(i, 1);
   };
 
   return (
