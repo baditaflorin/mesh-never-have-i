@@ -1,11 +1,10 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { MeshConfig, YRoom } from "@baditaflorin/mesh-common";
-import * as Y from "yjs";
+import { ballotsOf, cast, type Ballot } from "./ballots";
 
 type Props = { room: YRoom | null; config: MeshConfig };
 
 type Prompt = { id: string; text: string; ts: number };
-type VotesByPrompt = Record<string, Record<string, boolean>>;
 
 const SEED_PROMPTS = [
   "Never have I ever been on TV",
@@ -22,20 +21,22 @@ export function Feature({ room, config }: Props) {
   void config;
   const [tick, rerender] = useState(0);
   const [draft, setDraft] = useState("");
+  // Prompt -> the random number of my vote on it. Only this phone knows which votes are mine.
+  const mine = useRef(new Map<string, string>());
 
   useEffect(() => {
     if (!room) return;
     const prompts = room.doc.getArray<Prompt>("prompts");
-    const votes = room.doc.getMap<Y.Map<boolean>>("votes");
+    const votes = ballotsOf(room.doc);
     if (prompts.length === 0) {
       prompts.push(SEED_PROMPTS.map((text, i) => ({ id: `seed-${i}`, text, ts: 0 })));
     }
     const onChange = () => rerender((n) => n + 1);
     prompts.observe(onChange);
-    votes.observeDeep(onChange);
+    votes.observe(onChange);
     return () => {
       prompts.unobserve(onChange);
-      votes.unobserveDeep(onChange);
+      votes.unobserve(onChange);
     };
   }, [room]);
 
@@ -44,19 +45,12 @@ export function Feature({ room, config }: Props) {
   // to the doc AFTER first render, and the observers above only bump `tick` —
   // memoizing on `[room]` alone froze this snapshot at the empty initial state,
   // so prompts and tallies never appeared (single-peer or across the mesh).
-  const data = useMemo<{ prompts: Prompt[]; votes: VotesByPrompt }>(() => {
-    if (!room) return { prompts: [], votes: {} };
-    const prompts = room.doc.getArray<Prompt>("prompts").toArray();
-    const votesYMap = room.doc.getMap<Y.Map<boolean>>("votes");
-    const votes: VotesByPrompt = {};
-    votesYMap.forEach((row, pid) => {
-      const obj: Record<string, boolean> = {};
-      row.forEach((v, peer) => {
-        obj[peer] = v;
-      });
-      votes[pid] = obj;
-    });
-    return { prompts, votes };
+  const data = useMemo<{ prompts: Prompt[]; votes: Ballot[] }>(() => {
+    if (!room) return { prompts: [], votes: [] };
+    return {
+      prompts: room.doc.getArray<Prompt>("prompts").toArray(),
+      votes: [...ballotsOf(room.doc).values()],
+    };
   }, [room, tick]);
 
   if (!room) {
@@ -71,13 +65,9 @@ export function Feature({ room, config }: Props) {
   const present = room.peerCount + 1;
 
   const vote = (promptId: string, guilty: boolean) => {
-    const votesYMap = room.doc.getMap<Y.Map<boolean>>("votes");
-    let row = votesYMap.get(promptId);
-    if (!row) {
-      row = new Y.Map<boolean>();
-      votesYMap.set(promptId, row);
-    }
-    row.set(room.peerId, guilty);
+    const ballotId = mine.current.get(promptId) ?? crypto.randomUUID();
+    mine.current.set(promptId, ballotId);
+    cast(room.doc, ballotId, { promptId, guilty });
   };
 
   const addPrompt = () => {
@@ -105,10 +95,10 @@ export function Feature({ room, config }: Props) {
 
       <ul className="nhi-list">
         {data.prompts.map((p) => {
-          const row = data.votes[p.id] ?? {};
-          const myVote = row[room.peerId];
-          const total = Object.values(row).length;
-          const guilty = Object.values(row).filter(Boolean).length;
+          const row = data.votes.filter((v) => v.promptId === p.id);
+          const myVote = ballotsOf(room.doc).get(mine.current.get(p.id) ?? "")?.guilty;
+          const total = row.length;
+          const guilty = row.filter((v) => v.guilty).length;
           const pct = total > 0 ? Math.round((guilty / total) * 100) : 0;
           return (
             <li key={p.id} className="nhi-card">
